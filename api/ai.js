@@ -3,6 +3,8 @@ const MAX_SYSTEM = 6000
 const MAX_USER = 2000
 const WINDOW_MS = 60_000
 const MAX_PER_WINDOW = 150
+// 클라이언트 타임아웃(20초)보다 먼저 끊어요.
+const TIMEOUT_MS = 15_000
 
 const hits = new Map()
 
@@ -49,6 +51,7 @@ export default async function handler(req, res) {
           { role: 'user', content: user },
         ],
       }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     })
     const data = await r.json()
     if (!r.ok) {
