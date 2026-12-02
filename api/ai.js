@@ -52,7 +52,8 @@ export default async function handler(req, res) {
     })
     const data = await r.json()
     if (!r.ok) {
-      return res.status(502).json({ error: 'AI_ERROR', detail: data?.error?.code || data?.error?.type || r.status })
+      console.error('openai error', data?.error?.code || data?.error?.type || r.status)
+      return res.status(502).json({ error: 'AI_ERROR' })
     }
     return res.status(200).json({ text: data.choices?.[0]?.message?.content ?? '' })
   } catch {
