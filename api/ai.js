@@ -1,0 +1,61 @@
+const MODEL = process.env.OPENAI_MODEL || 'gpt-4.1-mini'
+const MAX_SYSTEM = 6000
+const MAX_USER = 2000
+const WINDOW_MS = 60_000
+const MAX_PER_WINDOW = 150
+
+const hits = new Map()
+
+function limited(ip) {
+  const now = Date.now()
+  const list = (hits.get(ip) || []).filter((t) => now - t < WINDOW_MS)
+  list.push(now)
+  hits.set(ip, list)
+  return list.length > MAX_PER_WINDOW
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+  res.setHeader('Cache-Control', 'no-store')
+
+  if (req.method === 'OPTIONS') return res.status(204).end()
+  if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' })
+
+  const key = process.env.OPENAI_API_KEY
+  if (!key) return res.status(503).json({ error: 'AI_NOT_CONFIGURED' })
+
+  const ip = String(req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim()
+  if (limited(ip)) return res.status(429).json({ error: 'RATE_LIMITED' })
+
+  const { system, user } = req.body || {}
+  if (typeof system !== 'string' || typeof user !== 'string' || !user.trim()) {
+    return res.status(400).json({ error: 'BAD_REQUEST' })
+  }
+  if (system.length > MAX_SYSTEM || user.length > MAX_USER) {
+    return res.status(413).json({ error: 'TOO_LONG' })
+  }
+
+  try {
+    const r = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model: MODEL,
+        max_completion_tokens: 700,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+      }),
+    })
+    const data = await r.json()
+    if (!r.ok) {
+      return res.status(502).json({ error: 'AI_ERROR', detail: data?.error?.code || data?.error?.type || r.status })
+    }
+    return res.status(200).json({ text: data.choices?.[0]?.message?.content ?? '' })
+  } catch {
+    return res.status(502).json({ error: 'AI_UNREACHABLE' })
+  }
+}
